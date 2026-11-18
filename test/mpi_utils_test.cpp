@@ -72,6 +72,51 @@ TEST_CASE("MPI") {
     green::utils::setup_communicators(global, rank, shared, shared_rank, shared_size, inter, inter_rank, inter_size);
   }
 
+  SECTION("Shared-memory windows") {
+    MPI_Comm global = MPI_COMM_WORLD;
+    int      rank, size;
+    MPI_Comm_rank(global, &rank);
+    MPI_Comm_size(global, &size);
+    MPI_Comm node;
+    int      node_rank, node_size;
+    green::utils::setup_intranode_communicator(global, rank, node, node_rank, node_size);
+    for (int w = 1; w <= node_size; ++w) {
+      if (node_size % w) continue;
+      green::utils::mpi_context c(global, w);
+      REQUIRE(c.window_size == w);
+      REQUIRE(c.node_size == w);
+      REQUIRE(c.node_rank == node_rank % w);
+      // the window is shared memory: allocate in it and see the leader's write
+      double*  ptr;
+      MPI_Win  win;
+      MPI_Aint sz = (c.node_rank == 0) ? sizeof(double) : 0;
+      MPI_Win_allocate_shared(sz, sizeof(double), MPI_INFO_NULL, c.node_comm, &ptr, &win);
+      MPI_Aint qs;
+      int      du;
+      MPI_Win_shared_query(win, 0, &qs, &du, &ptr);
+      MPI_Win_fence(0, win);
+      if (c.node_rank == 0) *ptr = 1.0 + rank;
+      MPI_Win_fence(0, win);
+      REQUIRE(*ptr == 1.0 + (rank - c.node_rank));
+      MPI_Win_free(&win);
+      // one leader per window
+      int leaders = (c.node_rank == 0), total = 0;
+      MPI_Allreduce(&leaders, &total, 1, MPI_INT, MPI_SUM, global);
+      REQUIRE(total == size / w);
+      if (c.node_rank == 0) REQUIRE(c.internode_size == size / w);
+      else REQUIRE(c.internode_size == size / w);  // broadcast within the window, as for whole nodes
+    }
+    // a window size that does not divide the node throws on all ranks
+    if (node_size > 1) REQUIRE_THROWS_AS(green::utils::mpi_context(global, node_size + 1), green::utils::mpi_communicator_error);
+    REQUIRE_THROWS_AS(green::utils::mpi_context(global, -1), green::utils::mpi_communicator_error);
+    // the process-wide context: configurable before first use only
+    green::utils::mpi_context::context();
+    REQUIRE_NOTHROW(green::utils::mpi_context::set_window_size(green::utils::mpi_context::requested_window_size()));
+    REQUIRE_THROWS_AS(green::utils::mpi_context::set_window_size(green::utils::mpi_context::requested_window_size() + 1),
+                      green::utils::mpi_communicator_error);
+    REQUIRE_THROWS_AS(green::utils::mpi_context::set_window_size(-1), green::utils::mpi_communicator_error);
+  }
+
   SECTION("Intra-node split") {
     MPI_Comm global      = green::utils::mpi_context::context().global;
     int      global_rank = green::utils::mpi_context::context().global_rank;
