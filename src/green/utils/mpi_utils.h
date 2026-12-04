@@ -60,19 +60,48 @@ namespace green::utils {
   void setup_internode_communicator(MPI_Comm global_comm, int global_rank, int intranode_rank, MPI_Comm& internode_comm,
                                     int& internode_rank, int& internode_size);
 
+  /**
+   * Split global_comm into shared-memory windows and the communicator of the window leaders.
+   *
+   * By default a window is a shared-memory domain (a node). With window_size > 0, each node is further split into windows
+   * of window_size consecutive ranks; the node size must be a multiple of window_size. A window is always a subset of
+   * one node, so MPI shared-memory windows (MPI_Win_allocate_shared) work on it. The "intranode" communicator is the
+   * window and the "internode" communicator connects the ranks with intranode_rank 0, one per window.
+   *
+   * @param window_size  ranks per shared-memory window; 0 (default) for whole nodes
+   */
   void setup_communicators(MPI_Comm global_comm, int global_rank, MPI_Comm& intranode_comm, int& intranode_rank,
-                           int& intranode_size, MPI_Comm& internode_comm, int& internode_rank, int& internode_size);
+                           int& intranode_size, MPI_Comm& internode_comm, int& internode_rank, int& internode_size,
+                           int window_size = 0);
 
   /**
    * MPI runtime context
    */
   struct mpi_context {
+    /// the process-wide context on MPI_COMM_WORLD, with the window size set by set_window_size (default: whole nodes)
     static inline mpi_context& context() {
-      static mpi_context instance(MPI_COMM_WORLD);
+      static mpi_context instance(MPI_COMM_WORLD, requested_window_size());
+      constructed() = true;
       return instance;
     }
 
-    mpi_context(MPI_Comm comm) : global(comm) {
+    /**
+     * Ranks per shared-memory window of the process-wide context (0: whole nodes). Must be called before the first call
+     * of context(), on all ranks with the same value; changing it afterwards throws.
+     */
+    static void set_window_size(int window_size) {
+      if (window_size < 0) throw mpi_communicator_error("Shared-memory window size must be non-negative.");
+      if (constructed() && window_size != requested_window_size())
+        throw mpi_communicator_error("Shared-memory window size must be set before the MPI context is first used.");
+      requested_window_size() = window_size;
+    }
+
+    static int& requested_window_size() {
+      static int w = 0;
+      return w;
+    }
+
+    mpi_context(MPI_Comm comm, int window_size = 0) : window_size(window_size), global(comm) {
       int initialized;
       if(MPI_Initialized(&initialized) == MPI_SUCCESS && initialized == 0) {
         global_rank = 0;
@@ -84,9 +113,12 @@ namespace green::utils {
       } else {
         MPI_Comm_rank(global, &global_rank);
         MPI_Comm_size(global, &global_size);
-        setup_communicators(global, global_rank, node_comm, node_rank, node_size, internode_comm, internode_rank, internode_size);
+        setup_communicators(global, global_rank, node_comm, node_rank, node_size, internode_comm, internode_rank, internode_size,
+                            window_size);
       }
     }
+
+    int      window_size;  // requested ranks per window (0: whole nodes); node_* describe the window actually used
 
     MPI_Comm global;
     int      global_rank;
@@ -99,6 +131,12 @@ namespace green::utils {
     MPI_Comm internode_comm;
     int      internode_rank;
     int      internode_size;
+
+  private:
+    static bool& constructed() {
+      static bool c = false;
+      return c;
+    }
   };
 
   /**

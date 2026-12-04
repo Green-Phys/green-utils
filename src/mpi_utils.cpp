@@ -49,11 +49,28 @@ namespace green::utils {
   }
 
   void setup_communicators(MPI_Comm global_comm, int global_rank, MPI_Comm& intranode_comm, int& intranode_rank,
-                           int& intranode_size, MPI_Comm& internode_comm, int& internode_rank, int& internode_size) {
+                           int& intranode_size, MPI_Comm& internode_comm, int& internode_rank, int& internode_size,
+                           int window_size) {
     if ((MPI_Comm_split_type(global_comm, MPI_COMM_TYPE_SHARED, global_rank, MPI_INFO_NULL, &intranode_comm)) != MPI_SUCCESS)
       throw mpi_communicator_error("Failed to split shared-memory communicators.");
     MPI_Comm_rank(intranode_comm, &intranode_rank);
     MPI_Comm_size(intranode_comm, &intranode_size);
+    if (window_size < 0) throw mpi_communicator_error("Shared-memory window size must be non-negative.");
+    if (window_size > 0 && window_size != intranode_size) {
+      // every node must split evenly; checked globally so that all ranks throw together
+      int bad = (intranode_size % window_size) != 0, any_bad = 0;
+      MPI_Allreduce(&bad, &any_bad, 1, MPI_INT, MPI_MAX, global_comm);
+      if (any_bad) {
+        MPI_Comm_free(&intranode_comm);
+        throw mpi_communicator_error("Shared-memory window size must divide the number of ranks on every node.");
+      }
+      MPI_Comm window;
+      MPI_Comm_split(intranode_comm, intranode_rank / window_size, intranode_rank, &window);
+      MPI_Comm_free(&intranode_comm);
+      intranode_comm = window;
+      MPI_Comm_rank(intranode_comm, &intranode_rank);
+      MPI_Comm_size(intranode_comm, &intranode_size);
+    }
     if (!intranode_rank) {
       MPI_Comm_split(global_comm, intranode_rank, global_rank, &internode_comm);
       MPI_Comm_rank(internode_comm, &internode_rank);
@@ -68,7 +85,8 @@ namespace green::utils {
     MPI_Bcast(&internode_rank, 1, MPI_INT, 0, intranode_comm);
     if (!global_rank) {
       std::cout << "Inter-node communicator has " << internode_size << " cores. Intra-node communicator has " << intranode_size
-                << " cores." << std::endl;
+                << " cores." << (window_size > 0 ? " (shared-memory windows of " + std::to_string(window_size) + " ranks)" : std::string())
+                << std::endl;
       std::cout << std::flush;
     }
   }
