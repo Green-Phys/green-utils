@@ -12,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <thread>
+#include <type_traits>
 
 #include "green/utils/mpi_shared.h"
 
@@ -109,6 +110,8 @@ TEST_CASE("MPI") {
     // a window size that does not divide the node throws on all ranks
     if (node_size > 1) REQUIRE_THROWS_AS(green::utils::mpi_context(global, node_size + 1), green::utils::mpi_communicator_error);
     REQUIRE_THROWS_AS(green::utils::mpi_context(global, -1), green::utils::mpi_communicator_error);
+    // the requested size can only be changed through set_window_size
+    STATIC_REQUIRE_FALSE(std::is_reference_v<decltype(green::utils::mpi_context::requested_window_size())>);
     // the process-wide context: configurable before first use only
     green::utils::mpi_context::context();
     REQUIRE_NOTHROW(green::utils::mpi_context::set_window_size(green::utils::mpi_context::requested_window_size()));

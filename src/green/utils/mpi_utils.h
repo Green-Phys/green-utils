@@ -80,7 +80,7 @@ namespace green::utils {
   struct mpi_context {
     /// the process-wide context on MPI_COMM_WORLD, with the window size set by set_window_size (default: whole nodes)
     static inline mpi_context& context() {
-      static mpi_context instance(MPI_COMM_WORLD, requested_window_size());
+      static mpi_context instance(MPI_COMM_WORLD, requested());
       constructed() = true;
       return instance;
     }
@@ -91,17 +91,16 @@ namespace green::utils {
      */
     static void set_window_size(int window_size) {
       if (window_size < 0) throw mpi_communicator_error("Shared-memory window size must be non-negative.");
-      if (constructed() && window_size != requested_window_size())
+      if (constructed() && window_size != requested())
         throw mpi_communicator_error("Shared-memory window size must be set before the MPI context is first used.");
-      requested_window_size() = window_size;
+      requested() = window_size;
     }
 
-    static int& requested_window_size() {
-      static int w = 0;
-      return w;
-    }
+    /// window size set by set_window_size (0: whole nodes)
+    static int requested_window_size() { return requested(); }
 
     mpi_context(MPI_Comm comm, int window_size = 0) : window_size(window_size), global(comm) {
+      if (window_size < 0) throw mpi_communicator_error("Shared-memory window size must be non-negative.");
       int initialized;
       if(MPI_Initialized(&initialized) == MPI_SUCCESS && initialized == 0) {
         global_rank = 0;
@@ -133,6 +132,11 @@ namespace green::utils {
     int      internode_size;
 
   private:
+    static int& requested() {
+      static int w = 0;
+      return w;
+    }
+
     static bool& constructed() {
       static bool c = false;
       return c;
