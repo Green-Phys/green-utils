@@ -36,3 +36,15 @@ include(CTest)
 include(Catch)
 catch_discover_tests(utils_test)
 catch_discover_tests(nompi_utils_test)
+
+# The MPI tests need at least 2 ranks: they emulate a node with 2 devices.
+# The environment lets Open MPI 4 and 5 start more ranks than there are cores.
+foreach (ranks 2 4)
+    add_test(NAME mpi_utils_test_${ranks}_ranks
+            COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${ranks} ${MPIEXEC_PREFLAGS}
+            $<TARGET_FILE:mpi_utils_test> ${MPIEXEC_POSTFLAGS})
+    set_tests_properties(mpi_utils_test_${ranks}_ranks PROPERTIES
+            PROCESSORS ${ranks}
+            TIMEOUT 120
+            ENVIRONMENT "OMPI_MCA_rmaps_base_oversubscribe=1;PRTE_MCA_rmaps_default_mapping_policy=:oversubscribe")
+endforeach ()
