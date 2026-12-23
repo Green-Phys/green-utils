@@ -38,5 +38,5 @@ TEST_CASE ("Test Context without MPI_Init") {
 
 TEST_CASE("Window size without MPI_Init") {
   REQUIRE_THROWS_AS(green::utils::mpi_context(MPI_COMM_WORLD, -1), green::utils::mpi_communicator_error);
-  REQUIRE_NOTHROW(green::utils::mpi_context(MPI_COMM_WORLD, 2));
+  REQUIRE(green::utils::mpi_context(MPI_COMM_WORLD, 2).window_size == 1);
 }

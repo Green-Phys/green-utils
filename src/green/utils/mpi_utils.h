@@ -109,6 +109,7 @@ namespace green::utils {
         node_size = 1;
         internode_rank = 0;
         internode_size = 1;
+        this->window_size = 1;
       } else {
         MPI_Comm_rank(global, &global_rank);
         MPI_Comm_size(global, &global_size);
@@ -117,7 +118,7 @@ namespace green::utils {
       }
     }
 
-    int      window_size;  // requested ranks per window (0: whole nodes); node_* describe the window actually used
+    int      window_size;  // requested ranks per window (0: whole nodes; 1 without MPI); node_* describe the window actually used
 
     MPI_Comm global;
     int      global_rank;

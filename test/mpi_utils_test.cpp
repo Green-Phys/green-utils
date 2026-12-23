@@ -81,8 +81,13 @@ TEST_CASE("MPI") {
     MPI_Comm node;
     int      node_rank, node_size;
     green::utils::setup_intranode_communicator(global, rank, node, node_rank, node_size);
-    for (int w = 1; w <= node_size; ++w) {
-      if (node_size % w) continue;
+    // contexts are created on all ranks: use the same window sizes everywhere, also if the nodes differ in size
+    int max_node_size;
+    MPI_Allreduce(&node_size, &max_node_size, 1, MPI_INT, MPI_MAX, global);
+    for (int w = 1; w <= max_node_size; ++w) {
+      int bad = (node_size % w) != 0, any_bad = 0;
+      MPI_Allreduce(&bad, &any_bad, 1, MPI_INT, MPI_MAX, global);
+      if (any_bad) continue;
       green::utils::mpi_context c(global, w);
       REQUIRE(c.window_size == w);
       REQUIRE(c.node_size == w);
@@ -104,11 +109,10 @@ TEST_CASE("MPI") {
       int leaders = (c.node_rank == 0), total = 0;
       MPI_Allreduce(&leaders, &total, 1, MPI_INT, MPI_SUM, global);
       REQUIRE(total == size / w);
-      if (c.node_rank == 0) REQUIRE(c.internode_size == size / w);
-      else REQUIRE(c.internode_size == size / w);  // broadcast within the window, as for whole nodes
+      REQUIRE(c.internode_size == size / w);  // on all ranks: broadcast within the window, as for whole nodes
     }
     // a window size that does not divide the node throws on all ranks
-    if (node_size > 1) REQUIRE_THROWS_AS(green::utils::mpi_context(global, node_size + 1), green::utils::mpi_communicator_error);
+    REQUIRE_THROWS_AS(green::utils::mpi_context(global, max_node_size + 1), green::utils::mpi_communicator_error);
     REQUIRE_THROWS_AS(green::utils::mpi_context(global, -1), green::utils::mpi_communicator_error);
     // the requested size can only be changed through set_window_size
     STATIC_REQUIRE_FALSE(std::is_reference_v<decltype(green::utils::mpi_context::requested_window_size())>);
